@@ -12,6 +12,8 @@
 
 ### Added
 
+- **Optional dashboard login allowlist.** `dashboard.allowedLogins` (empty by default) lists the Tailscale logins allowed to open the operator dashboard, matched without case against the proxy's `Tailscale-User-Login` header. When set, a request naming another login gets `403`, and a request without the header is refused unless it comes from loopback (`login_not_allowed`). It narrows access for a shared tailnet on top of the network boundary; it is not authentication (docs/security.md). Configuration only; no migration.
+
 - **Staged attachment uploads.** `work_attachment_prepare` (Operate on any machine) returns an `attachmentId` and a single-use `uploadUrl`; agents `POST` the raw bytes to `/attachments` on the MCP listener (exact size and Content-Type, image signature checked, 10-minute token, one use) and pass `{ attachmentId, name? }` in `work_start` or `work_continue` attachments, mixed freely with inline base64 under the same 8-file / 10 MiB totals. Ids are owned by the preparing client and claimed once; at most 8 unclaimed files / 10 MiB per client; expired rows are swept. Ids, tokens, URLs, names and bytes never reach logs, events, dashboards or webhooks. **Migration 24, forward only:** adds the private `staged_attachments` table; older builds refuse the upgraded ledger.
 
 ### Fixed

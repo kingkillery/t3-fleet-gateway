@@ -128,6 +128,9 @@ const LOOPBACK_LISTEN_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 /** A Host header value the dashboard accepts: a lowercase DNS name or IP literal, with an optional port. */
 const HOST_HEADER_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/;
 
+/** A dashboard login (the proxy's Tailscale-User-Login value): one login such as an email address, no spaces or commas. */
+const LOGIN_PATTERN = /^[^\s,]{1,254}$/;
+
 /**
  * The private operator dashboard (docs/design.md, "Operator dashboard"). Off by default. It has a listener of its own,
  * never the MCP listener, so the tunnel that carries /mcp to agents never carries the dashboard.
@@ -149,6 +152,14 @@ const dashboardSchema = z.strictObject({
     .default('/'),
   /** Host header values accepted besides the listener's own loopback address (DNS rebinding protection). */
   allowedHosts: z.array(z.string().regex(HOST_HEADER_PATTERN, 'use a lowercase host name with an optional port, no scheme or path')).max(16).default([]),
+  /**
+   * Optional Tailscale logins (the proxy's Tailscale-User-Login value) allowed to open the dashboard. Empty accepts any user
+   * the network admits. A restriction for shared tailnets, not authentication: see docs/design.md, "Operator dashboard".
+   */
+  allowedLogins: z
+    .array(z.string().regex(LOGIN_PATTERN, 'use one login such as owner@example.com, without spaces or commas'))
+    .max(64)
+    .default([]),
   /** Display names for agent clients, by client id (see clients list), for example a connector that registered as "Cursor". */
   clientLabels: z
     .record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'use a client id from clients list'), z.string().min(1).max(80))
@@ -169,6 +180,7 @@ export const DEFAULT_DASHBOARD: z.output<typeof dashboardSchema> = {
   listen: { host: '127.0.0.1', port: 3791 },
   basePath: '/',
   allowedHosts: [],
+  allowedLogins: [],
   clientLabels: {},
   browserApproval: { enabled: false },
 };

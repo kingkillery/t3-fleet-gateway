@@ -103,6 +103,12 @@ describe('dashboard: configuration', () => {
     // Disabled, the same port is harmless: nothing listens.
     assert.equal(parseConfig({ ...base, dashboard: { enabled: false, listen: { host: '127.0.0.1', port: 3790 } } }).dashboard.enabled, false);
     assert.equal(parseConfig({ ...base, dashboard: { basePath: '/ops/fleet' } }).dashboard.basePath, '/ops/fleet');
+    assert.deepEqual(parseConfig(base).dashboard.allowedLogins, [], 'no login allowlist by default');
+    assert.deepEqual(parseConfig({ ...base, dashboard: { allowedLogins: ['owner@example.test', 'second@example.test'] } }).dashboard.allowedLogins,
+      ['owner@example.test', 'second@example.test']);
+    for (const allowedLogins of ['owner@example.test', [42], [''], ['owner @example.test'], ['a@example.test,b@example.test'], Array(65).fill('owner@example.test')]) {
+      invalid({ allowedLogins }, /dashboard\.allowedLogins/);
+    }
   });
 });
 
@@ -157,24 +163,18 @@ describe('dashboard: request handling', () => {
     assert.equal(refused.some((line) => line.includes('attacker')), false, 'refusals log a reason code, not the host');
   });
 
-  test('refuses a Tailscale login outside the allowlist and accepts a listed one', async (t) => {
-    const previous = process.env.T3FG_TAILSCALE_ALLOWED_LOGINS;
-    process.env.T3FG_TAILSCALE_ALLOWED_LOGINS = 'Owner@Example.test, second@example.test';
-    try {
-      const h = await harness(t);
-      const page = (login?: string) => raw(h.port, { headers: { host: ALLOWED_HOST, ...(login === undefined ? {} : { 'tailscale-user-login': login }) } });
-      assert.equal((await page('owner@example.test')).status, 200, 'listed login (case-insensitive)');
-      assert.equal((await page('second@example.test')).status, 200, 'second listed login');
-      const denied = await page('intruder@example.test');
-      assert.equal(denied.status, 403, 'unlisted login');
-      assert.equal((await page()).status, 200, 'loopback without an identity header (local checks, tagged services)');
-      const refused = h.gw.logs.filter((line) => line.includes('dashboard.request_refused'));
-      assert.ok(refused.some((line) => line.includes('tailscale_identity')));
-      assert.equal(refused.some((line) => line.includes('intruder')), false, 'refusals never log the login');
-    } finally {
-      if (previous === undefined) delete process.env.T3FG_TAILSCALE_ALLOWED_LOGINS;
-      else process.env.T3FG_TAILSCALE_ALLOWED_LOGINS = previous;
-    }
+  test('dashboard.allowedLogins refuses an unlisted login and accepts a listed one', async (t) => {
+    const h = await harness(t, { allowedLogins: ['owner@example.test', 'second@example.test'] });
+    const page = (login?: string) => raw(h.port, { headers: { host: ALLOWED_HOST, ...(login === undefined ? {} : { 'tailscale-user-login': login }) } });
+    assert.equal((await page('owner@example.test')).status, 200, 'listed login');
+    assert.equal((await page('Owner@Example.test')).status, 200, 'listed login matched without case');
+    assert.equal((await page('second@example.test')).status, 200, 'second listed login');
+    const denied = await page('intruder@example.test');
+    assert.equal(denied.status, 403, 'unlisted login');
+    assert.equal((await page()).status, 200, 'loopback without an identity header');
+    const refused = h.gw.logs.filter((line) => line.includes('dashboard.request_refused'));
+    assert.ok(refused.some((line) => line.includes('login_not_allowed')));
+    assert.equal(refused.some((line) => line.includes('intruder')), false, 'refusals never log the login');
   });
 
   test('every response carries a strict CSP and no-store where it matters', async (t) => {
